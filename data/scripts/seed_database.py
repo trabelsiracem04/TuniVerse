@@ -23,6 +23,19 @@ sys.path.insert(0, str(ROOT_DIR / "backend"))
 PROCESSED_DIR = ROOT_DIR / "data" / "processed"
 
 
+def sanitize_image_url(url: str | None, max_len: int = 500) -> str | None:
+    """Normalizes Wikimedia URLs and ensures cover_image fits VARCHAR(500)."""
+    if not url or not isinstance(url, str):
+        return None
+    clean = url.strip()
+    if "wikimedia.org" in clean and "?" in clean:
+        clean = clean.split("?")[0]
+    if len(clean) > max_len and "wikimedia.org" in clean and "/thumb/" in clean:
+        sub = clean.split("/thumb/", 1)[1].rsplit("/", 1)[0]
+        clean = f"https://upload.wikimedia.org/wikipedia/commons/{sub}"
+    return clean if len(clean) <= max_len else None
+
+
 def seed_places(target_file: Path, description: str):
     env_path = ROOT_DIR / "backend" / ".env"
     load_dotenv(env_path)
@@ -55,6 +68,8 @@ def seed_places(target_file: Path, description: str):
         for i in range(0, len(places_data), batch_size):
             batch = places_data[i:i + batch_size]
             for p in batch:
+                cover = sanitize_image_url(p.get("cover_image"))
+                imgs = [u for u in (sanitize_image_url(x) for x in p.get("images", [])) if u]
                 stmt = insert(places_table).values(
                     id=p["id"],
                     name=p["name"],
@@ -64,8 +79,8 @@ def seed_places(target_file: Path, description: str):
                     sub_category=p.get("sub_category"),
                     description=p["description"],
                     short_desc=p["short_desc"],
-                    cover_image=p.get("cover_image"),
-                    images=p.get("images", []),
+                    cover_image=cover,
+                    images=imgs,
                     latitude=p["latitude"],
                     longitude=p["longitude"],
                     cost_estimate=p.get("cost_estimate"),

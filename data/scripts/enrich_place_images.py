@@ -101,6 +101,19 @@ def norm_filename(name: str) -> str:
     return name.replace("File:", "").replace("_", " ").strip().lower()
 
 
+def sanitize_image_url(url: str | None, max_len: int = 500) -> str | None:
+    """Strips Wikimedia UTM params and shortens overly long thumb URLs to fit VARCHAR(500)."""
+    if not url or not isinstance(url, str):
+        return None
+    clean = url.strip()
+    if "wikimedia.org" in clean and "?" in clean:
+        clean = clean.split("?")[0]
+    if len(clean) > max_len and "wikimedia.org" in clean and "/thumb/" in clean:
+        sub = clean.split("/thumb/", 1)[1].rsplit("/", 1)[0]
+        clean = f"https://upload.wikimedia.org/wikipedia/commons/{sub}"
+    return clean if len(clean) <= max_len else None
+
+
 def is_valid_photo(title: str, mime: str) -> bool:
     """Verifies that an asset is a genuine photograph and not a map, flag, or icon."""
     title_lower = title.lower()
@@ -542,6 +555,9 @@ def run_enhanced_enrichment(is_test: bool = False):
         for f in as_completed(futures):
             done += 1
             pid, img_url, src = f.result()
+            img_url = sanitize_image_url(img_url)
+            if img_url:
+                cache[str(pid)] = img_url
             results_map[pid] = img_url
             source_stats[src] = source_stats.get(src, 0) + 1
 
