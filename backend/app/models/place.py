@@ -1,5 +1,6 @@
 ﻿from sqlalchemy import Column, Integer, String, Float, Text, CheckConstraint
 from sqlalchemy.dialects.postgresql import ARRAY
+from pgvector.sqlalchemy import Vector
 from app.db.base import Base
 
 
@@ -22,6 +23,7 @@ class Place(Base):
     rate                 = Column(Float,       nullable=False, default=0.0)
     view_count           = Column(Integer,     nullable=False, default=0)
     recommendation_score = Column(Float,       nullable=False, default=0.0)
+    embedding            = Column(Vector(768), nullable=True)
 
     __table_args__ = (
         CheckConstraint("rate >= 0.0 AND rate <= 5.0", name="check_rate_range"),

@@ -18,3 +18,7 @@ requests>=2.31.0
 deep-translator>=1.11.4
 tqdm>=4.66.2
 
+# AI / RAG (Gemini + Local Embeddings)
+google-genai>=1.0.0
+sentence-transformers>=3.0.0
+
