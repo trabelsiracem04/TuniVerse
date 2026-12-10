@@ -5,6 +5,7 @@
 # --- Environment Variables & Secrets (CRITICAL) ---
 .env
 *.env
+.env.*
 backend/.env
 backend/*.env
 frontend/.env
@@ -38,6 +39,9 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+*.db
+*.sqlite
+*.sqlite3
 
 # --- Python Virtual Environments ---
 .venv/

@@ -3,8 +3,16 @@ import { MapContainer, TileLayer, Marker, Tooltip, useMap } from "react-leaflet"
 import L from "leaflet";
 import { MapPin, Star } from "lucide-react";
 import clsx from "clsx";
-import type { PlaceCard } from "../../types";
+import type { ChatSourcePlace, PlaceCard } from "../../types";
 import { useNavigate } from "react-router-dom";
+
+type MapPlace = Pick<
+  PlaceCard,
+  "id" | "name" | "city" | "category" | "latitude" | "longitude" | "rate"
+> & {
+  cover_image?: string | null;
+  short_desc?: string;
+};
 
 const CATEGORY_COLORS: Record<string, string> = {
   beach:         "bg-blue-100 text-blue-700",
@@ -17,47 +25,53 @@ const CATEGORY_COLORS: Record<string, string> = {
   wellness:      "bg-teal-100 text-teal-700",
 };
 
-// ---- Helper: auto-fit map bounds when places change ----
-function FitBounds({ places }: { places: PlaceCard[] }) {
+function FitBounds({
+  places,
+  highlightedIds,
+  recommendedPlaces,
+}: {
+  places: PlaceCard[];
+  highlightedIds: Set<number>;
+  recommendedPlaces: ChatSourcePlace[];
+}) {
   const map = useMap();
   useEffect(() => {
-    if (places.length === 0) return;
-    const bounds = places.map((p) => [p.latitude, p.longitude] as [number, number]);
-    map.fitBounds(bounds, { padding: [40, 40] });
-  }, [places, map]);
+    const recommended = recommendedPlaces.filter((place) =>
+      highlightedIds.has(place.id)
+    );
+    const points =
+      recommended.length > 0
+        ? recommended.map((place) => [place.latitude, place.longitude] as [number, number])
+        : places.map((place) => [place.latitude, place.longitude] as [number, number]);
+
+    if (points.length === 1) {
+      map.setView(points[0], Math.max(map.getZoom(), 12));
+    } else if (points.length > 1) {
+      map.fitBounds(points, { padding: [40, 40] });
+    }
+  }, [places, highlightedIds, recommendedPlaces, map]);
   return null;
 }
 
-// ---- White dot with black ring (Normal) → Glowing Gold (Hovered/Selected) ----
-function createPinIcon(isHovered: boolean) {
-  const size = isHovered ? 24 : 16;
-
-  const html = isHovered
-    ? `
-      <div style="
-        width: 24px;
-        height: 24px;
-        background: #e8a020;
-        border: 2.5px solid #ffffff;
-        border-radius: 9999px;
-        box-shadow: 0 0 0 2.5px #e8a020, 0 6px 18px rgba(232, 160, 32, 0.6);
-        transform: scale(1.25) translateY(-2px);
-        transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
-        cursor: pointer;
-      "></div>
-    `
-    : `
-      <div style="
-        width: 16px;
-        height: 16px;
-        background: #ffffff;
-        border: 2.5px solid #18181b;
-        border-radius: 9999px;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-        transition: all 0.2s ease;
-        cursor: pointer;
-      "></div>
-    `;
+function createPinIcon(isHovered: boolean, isHighlighted: boolean) {
+  const isEmphasized = isHovered || isHighlighted;
+  const size = isEmphasized ? 24 : 16;
+  const background = isEmphasized ? "#e8a020" : "#ffffff";
+  const border = isEmphasized ? "#ffffff" : "#18181b";
+  const boxShadow = isEmphasized
+    ? "0 0 0 2.5px #e8a020, 0 6px 18px rgba(232, 160, 32, 0.6)"
+    : "0 2px 6px rgba(0, 0, 0, 0.35)";
+  const html = `<div class="${isHighlighted ? "tuniverse-ai-pulse-pin" : ""}" style="
+    width: ${size}px;
+    height: ${size}px;
+    background: ${background};
+    border: 2.5px solid ${border};
+    border-radius: 9999px;
+    box-shadow: ${boxShadow};
+    transform: ${isHovered ? "scale(1.25) translateY(-2px)" : "none"};
+    transition: all 0.2s ease;
+    cursor: pointer;
+  "></div>`;
 
   return L.divIcon({
     html,
@@ -72,11 +86,13 @@ function createPinIcon(isHovered: boolean) {
 function PlaceMapMarker({
   place,
   isHovered,
+  isHighlighted,
   onHover,
   onNavigate,
 }: {
-  place: PlaceCard;
+  place: MapPlace;
   isHovered: boolean;
+  isHighlighted: boolean;
   onHover: (id: number | null) => void;
   onNavigate: (id: number) => void;
 }) {
@@ -93,7 +109,7 @@ function PlaceMapMarker({
     }
   }, [isHovered]);
 
-  const pinIcon = createPinIcon(isHovered);
+  const pinIcon = createPinIcon(isHovered, isHighlighted);
 
   return (
     <Marker
@@ -156,7 +172,7 @@ function PlaceMapMarker({
                 </span>
               </div>
               <p className="text-[11px] text-gray-600 mt-1 line-clamp-2 leading-relaxed">
-                {place.short_desc}
+                {place.short_desc ?? `${place.category} in ${place.city}`}
               </p>
             </div>
 
@@ -183,10 +199,37 @@ interface LeafletMapProps {
   places: PlaceCard[];
   hoveredId: number | null;
   onHover: (id: number | null) => void;
+  highlightedIds?: Set<number>;
+  recommendedPlaces?: ChatSourcePlace[];
 }
 
-export default function LeafletMap({ places, hoveredId, onHover }: LeafletMapProps) {
+const EMPTY_HIGHLIGHTED_IDS = new Set<number>();
+const NO_RECOMMENDED_PLACES: ChatSourcePlace[] = [];
+
+export default function LeafletMap({
+  places,
+  hoveredId,
+  onHover,
+  highlightedIds = EMPTY_HIGHLIGHTED_IDS,
+  recommendedPlaces = NO_RECOMMENDED_PLACES,
+}: LeafletMapProps) {
   const navigate = useNavigate();
+  const placeIds = new Set(places.map((place) => place.id));
+  const mapPlaces: MapPlace[] = [
+    ...places,
+    ...recommendedPlaces
+      .filter((place) => !placeIds.has(place.id))
+      .map((place) => ({
+        id: place.id,
+        name: place.name,
+        city: place.city,
+        category: place.category,
+        cover_image: place.cover_image,
+        latitude: place.latitude,
+        longitude: place.longitude,
+        rate: place.rate,
+      })),
+  ];
 
   return (
     <MapContainer
@@ -200,13 +243,18 @@ export default function LeafletMap({ places, hoveredId, onHover }: LeafletMapPro
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
 
-      <FitBounds places={places} />
+      <FitBounds
+        places={places}
+        highlightedIds={highlightedIds}
+        recommendedPlaces={recommendedPlaces}
+      />
 
-      {places.map((place) => (
+      {mapPlaces.map((place) => (
         <PlaceMapMarker
           key={place.id}
           place={place}
           isHovered={hoveredId === place.id}
+          isHighlighted={highlightedIds.has(place.id)}
           onHover={onHover}
           onNavigate={(id) => navigate(`/place/${id}`)}
         />

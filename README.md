@@ -29,7 +29,7 @@
 | **Frontend** | React (Vite), TypeScript, Tailwind CSS, shadcn/ui, Leaflet |
 | **Backend** | Python 3.12+, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2 |
 | **Database** | Supabase (Cloud PostgreSQL 19 + pgvector) |
-| **AI / RAG** | LlamaIndex / LangChain (Sprint 3) |
+| **AI / RAG** | Google Gemini API, Sentence Transformers, pgvector |
 
 ---
 
@@ -40,11 +40,12 @@
 - Access to the team Supabase database connection string
 
 ### 2. Environment Setup
-Create a `.env` file in the root project folder (`TuniVerse/.env`):
+Create `.env` in the project root or `backend/.env`:
 ```env
 DATABASE_URL=postgresql://postgres.PROJECT_REF:PASSWORD@aws-1-eu-north-1.pooler.supabase.com:5432/postgres
 SECRET_KEY=your-secret-key-here
 ENVIRONMENT=development
+GEMINI_API_KEY=your-gemini-api-key
 ```
 
 ### 3. Install Dependencies & Run
@@ -52,15 +53,27 @@ ENVIRONMENT=development
 # Navigate to backend
 cd backend
 
-# Install packages
-pip install -r requirements.txt
+# Install the dependencies (the filename is requirements.txt)
+python -m pip install -r requirements.txt
 
 # Start local server
-uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload
 ```
 
 * API Docs (Swagger UI): **`http://localhost:8000/docs`**
 * Health Check: **`http://localhost:8000/health`**
+
+The first backend startup downloads the configured local sentence-transformer model.
+
+### 4. Run the Frontend
+In a second terminal, from the project root:
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite (normally **`http://localhost:5173`**).
 
 ---
 

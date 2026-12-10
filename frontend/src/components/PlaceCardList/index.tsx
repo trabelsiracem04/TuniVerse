@@ -1,11 +1,15 @@
+import { useEffect, useRef } from "react";
 import type { PlaceCard } from "../../types";
 import PlaceCardComponent from "../PlaceCard";
+
+const EMPTY_HIGHLIGHTED_IDS = new Set<number>();
 
 interface PlaceCardListProps {
   places: PlaceCard[];
   hoveredId: number | null;
   onHover: (id: number | null) => void;
   isLoading: boolean;
+  highlightedIds?: Set<number>;
 }
 
 export default function PlaceCardList({
@@ -13,7 +17,21 @@ export default function PlaceCardList({
   hoveredId,
   onHover,
   isLoading,
+  highlightedIds = EMPTY_HIGHLIGHTED_IDS,
 }: PlaceCardListProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const firstHighlightedPlace = places.find((place) =>
+      highlightedIds.has(place.id)
+    );
+    if (!firstHighlightedPlace) return;
+
+    listRef.current
+      ?.querySelector(`[data-place-id="${firstHighlightedPlace.id}"]`)
+      ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [highlightedIds, places]);
+
   if (isLoading) {
     return (
       <div className="flex flex-col gap-3 p-3">
@@ -35,15 +53,24 @@ export default function PlaceCardList({
   }
 
   return (
-    <div className="flex flex-col gap-2 p-3 overflow-y-auto h-full">
+    <div ref={listRef} className="flex flex-col gap-2 p-3 overflow-y-auto h-full">
       <p className="text-xs text-gray-400 px-1 mb-1">{places.length} places found</p>
       {places.map((place) => (
-        <PlaceCardComponent
+        <div
           key={place.id}
-          place={place}
-          isHovered={hoveredId === place.id}
-          onHover={onHover}
-        />
+          data-place-id={place.id}
+          className={
+            highlightedIds.has(place.id)
+              ? "rounded-2xl ring-2 ring-amber-400 ring-offset-2"
+              : undefined
+          }
+        >
+          <PlaceCardComponent
+            place={place}
+            isHovered={hoveredId === place.id}
+            onHover={onHover}
+          />
+        </div>
       ))}
     </div>
   );
