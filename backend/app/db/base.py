@@ -5,6 +5,5 @@ class Base(DeclarativeBase):
     pass
 
 
-# Import models so Alembic autogenerate detects all tables
-from app.models.place import Place  # noqa: E402, F401
-from app.models.conversation import Conversation, Message  # noqa: E402, F401
+# NOTE: models are registered in app/models/__init__.py (imported by alembic/env.py).
+# Do not import models here: models import Base from this module, which would be circular.

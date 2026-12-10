@@ -9,7 +9,7 @@
 
 | Part | Choice |
 |---|---|
-| LLM | `gemini-3.1-flash-lite` (Google Gemini, key in `GEMINI_API_KEY`) |
+| LLM | `gemini-3.5-flash-lite` with `gemini-3.1-flash-lite` as fallback (Google Gemini, key in `GEMINI_API_KEY`; see section 15) |
 | Embeddings | `BAAI/bge-base-en-v1.5`, **768 dimensions**, run locally with `sentence-transformers` |
 | Vector store | `pgvector` on Supabase, column `places.embedding` = `Vector(768)` |
 | Language | English only (MVP) |
@@ -165,13 +165,29 @@ Also test follow-ups ("and cheaper ones?") for memory, and thin-result cases (a 
 - **Stream format:** all six events kept, including `cited`. If time runs short, send all 5 places as the cited set (the frontend code does not change).
 - **Secrets:** `.env` is untracked (commit `59eafdd`). Decision: **rotate the keys** (Supabase DB password, `SECRET_KEY`, `GEMINI_API_KEY`) rather than purge git history. Purge only if the repo is public and the old file held something that cannot be rotated.
 
-## 14. Still To Decide
+## 14. Findings From Implementation Testing
+
+- **Categories in the data:** only 6 exist (`monument`, `nature`, `cultural`, `accommodation`, `museum`, `beach`). There are **no restaurants**, so "food in Tozeur" returns hotels and the bot answers that it has no verified information.
+- **"Near X" rule (added):** a city after *near / around / close to / nearby / next to* is **not** a hard filter. The retriever keeps places within about **100 km** of that city's centre (lat/lon box), so "Roman ruins near Tunis" can return Utica, Carthage and Beja ruins.
+- **"Best" without filters:** ranking blends similarity, rating and popularity over a pool of 300 candidates (weights 0.4 / 0.4 / 0.2), otherwise generic questions never reach the top-rated places.
+- **Weak-match cutoff:** best-similarity scores on real questions — off-topic: 0.37 (hack a server), 0.37 (joke), 0.43 (pasta), 0.49 (Eiffel Tower), 0.50 (world cup), 0.50 (pizza in Rome), 0.60 (capital of France); good unfiltered: 0.51 (quiet and relaxing), 0.68 (best places in Tunisia). The ranges **overlap**, so the cutoff only removes the clearly unrelated questions (placeholder `WEAK_MATCH_CUTOFF = 0.45`). Questions like Eiffel Tower or Rome are refused by the **prompt rules** (verified live: "I don't have verified information on that...").
+- **Latency:** retrieval is fast (`sources` event within milliseconds). Time to first token is dominated by Gemini, which alternates between ~0.3 s and 7-11 s when called directly, so the 3 s target is not guaranteed. `gemini-3.1-flash-lite` returned sustained `503 high demand`; `gemini-3.5-flash-lite` worked. The generator retries 503/429 with backoff before the first token.
+
+## 15. LLM Model Decision
+
+- **Main model: `gemini-3.5-flash-lite`** (`LLM_MODEL`). **Fallback: `gemini-3.1-flash-lite`** (`LLM_FALLBACK_MODEL`; empty value disables it). Both are set in `backend/.env` and have the same defaults in `core/config.py`.
+- Why: `gemini-3.1-flash-lite` returned sustained `503 high demand` on every call during testing, while `3.5-flash-lite` answered every request. `gemini-2.5-flash-lite` returns 404 on this key.
+- Behaviour: if the main model returns 503/429 before any text was sent, the generator switches to the fallback after one failure. The last model is retried twice with backoff (1 s, 2 s). Once text has started streaming, there is no switch, so users never get a duplicated or half answer.
+- Verified live: with `3.1` forced as primary, the request fell through to `3.5` and answered.
+
+## 16. Still To Decide
 
 | Topic | Question |
 |---|---|
-| Cutoff value | The actual weak-match threshold (comes from testing). |
+| Cutoff value | Keep 0.45, or raise it once more test questions are collected. |
+| First-token latency | Gemini alternates between ~0.3 s and 7-11 s first tokens on this key. If that persists, the fix is account-level (e.g. paid tier), not a model switch. |
 
-## 15. Build Order (Sprint 3)
+## 17. Build Order (Sprint 3)
 
 1. Alembic migration: `places.embedding`, `conversations`, `messages`.
 2. Embedding code and the batch script for all 1,807 places.

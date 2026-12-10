@@ -144,7 +144,7 @@ erDiagram
 | `view_count` | `INTEGER` | NOT NULL, DEFAULT `0` | Incremented on each detail view |
 | `recommendation_score` | `FLOAT` | NOT NULL, DEFAULT `0.5` | Normalized 0–1, computed from `view_count` |
 | `rate` | `FLOAT` | CHECK `0.0 ≤ rate ≤ 5.0`, DEFAULT `0.0` | Average user rating (1–5 stars) |
-| `embedding` | `vector(1536)` | nullable | pgvector — added in Sprint 3 (RAG) |
+| `embedding` | `vector(768)` | nullable | pgvector (BAAI/bge-base-en-v1.5, L2-normalised) — added in Sprint 3 (RAG) |
 | `created_at` | `TIMESTAMP` | DEFAULT `now()` | |
 | `updated_at` | `TIMESTAMP` | DEFAULT `now()` | |
 
@@ -153,7 +153,7 @@ erDiagram
 - `category` — fast category filter
 - `sub_category` — fast sub-category filter
 - `recommendation_score DESC` — fast sorted listing
-- `embedding` using `ivfflat` (cosine) — fast vector search *(Sprint 3)*
+- `embedding`: **no vector index** (1,807 rows — an exact cosine scan takes milliseconds). Revisit with HNSW only if the table grows to tens of thousands of rows.
 
 **Category + Sub-category examples:**
 

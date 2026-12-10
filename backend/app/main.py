@@ -1,11 +1,24 @@
-﻿from fastapi import FastAPI
+﻿import asyncio
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1 import api_router
+from app.rag.embeddings import warmup
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Load the embedding model once at startup so the first chat request is fast.
+    await asyncio.to_thread(warmup)
+    yield
+
 
 app = FastAPI(
     title="TuniVerse API",
     description="AI-Powered Tourism Platform for Tunisia",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
