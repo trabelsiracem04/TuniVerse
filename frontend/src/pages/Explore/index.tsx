@@ -1,19 +1,18 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import AIChatPanel from "../../components/AIChatPanel";
 import FilterBar from "../../components/FilterBar";
 import PlaceCardList from "../../components/PlaceCardList";
 import LeafletMap from "../../components/LeafletMap";
-import { useStreamingChat } from "../../hooks/useStreamingChat";
+import { useChat } from "../../context/ChatContext";
 import { usePlaces } from "../../hooks/usePlaces";
 import type { ChatSourcePlace, PlaceFilters } from "../../types";
 
 export default function ExplorePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [hoveredId, setHoveredId] = useState<number | null>(null);
-  const [chatOpen, setChatOpen] = useState(false);
   const [recommendationsDismissed, setRecommendationsDismissed] = useState(false);
-  const chat = useStreamingChat();
+  const { chat, panelOpen: chatOpen, togglePanel: toggleChat } = useChat();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -116,7 +115,7 @@ export default function ExplorePage() {
       </div>
       <AIChatPanel
         open={chatOpen}
-        onToggle={() => setChatOpen((open) => !open)}
+        onToggle={toggleChat}
         chat={chat}
         filters={filters}
         onHoverPlace={setHoveredId}

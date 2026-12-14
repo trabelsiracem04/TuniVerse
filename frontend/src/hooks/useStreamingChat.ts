@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ChatMessage,
   ChatSourcePlace,
@@ -154,11 +154,76 @@ async function getResponseError(response: Response): Promise<Error> {
   return new Error(`Chat request failed (${response.status}).`);
 }
 
+export const CHAT_STORAGE_KEY = "tuniverse.chat.v1";
+
+interface StoredChat {
+  messages: ChatMessage[];
+  conversationId: number | null;
+  highlightedPlaces: ChatSourcePlace[];
+}
+
+const EMPTY_CHAT: StoredChat = {
+  messages: [],
+  conversationId: null,
+  highlightedPlaces: [],
+};
+
+function isStoredMessage(value: unknown): value is ChatMessage {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    (value.role === "user" || value.role === "assistant") &&
+    typeof value.content === "string"
+  );
+}
+
+function loadStoredChat(): StoredChat {
+  try {
+    const raw = window.sessionStorage.getItem(CHAT_STORAGE_KEY);
+    if (!raw) return EMPTY_CHAT;
+    const value: unknown = JSON.parse(raw);
+    if (!isRecord(value)) return EMPTY_CHAT;
+
+    const messages = Array.isArray(value.messages)
+      ? value.messages
+          .filter(isStoredMessage)
+          .map((message) => ({ ...message, isStreaming: false }))
+      : [];
+    const conversationId =
+      typeof value.conversationId === "number" ? value.conversationId : null;
+    const highlightedPlaces = Array.isArray(value.highlightedPlaces)
+      ? value.highlightedPlaces.filter(isChatSourcePlace)
+      : [];
+
+    return { messages, conversationId, highlightedPlaces };
+  } catch {
+    return EMPTY_CHAT;
+  }
+}
+
+function saveStoredChat(chat: StoredChat): void {
+  try {
+    if (chat.messages.length === 0 && chat.conversationId === null) {
+      window.sessionStorage.removeItem(CHAT_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(chat));
+    }
+  } catch {
+    // Storage full or unavailable: the chat still works, it just won't
+    // survive a page reload.
+  }
+}
+
 export function useStreamingChat() {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [initialChat] = useState(loadStoredChat);
+  const [messages, setMessages] = useState<ChatMessage[]>(initialChat.messages);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [conversationId, setConversationId] = useState<number | null>(null);
-  const [highlightedPlaces, setHighlightedPlaces] = useState<ChatSourcePlace[]>([]);
+  const [conversationId, setConversationId] = useState<number | null>(
+    initialChat.conversationId
+  );
+  const [highlightedPlaces, setHighlightedPlaces] = useState<ChatSourcePlace[]>(
+    initialChat.highlightedPlaces
+  );
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
@@ -328,6 +393,12 @@ export function useStreamingChat() {
     setHighlightedPlaces([]);
     setError(null);
   }, []);
+
+  // Save once an answer is complete (not on every streamed token).
+  useEffect(() => {
+    if (isStreaming) return;
+    saveStoredChat({ messages, conversationId, highlightedPlaces });
+  }, [messages, conversationId, highlightedPlaces, isStreaming]);
 
   useEffect(
     () => () => {

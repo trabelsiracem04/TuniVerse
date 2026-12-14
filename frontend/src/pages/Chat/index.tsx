@@ -1,11 +1,11 @@
-﻿import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, MapPin, Sparkles } from "lucide-react";
 import { ChatConversation } from "../../components/AIChatPanel";
-import { useStreamingChat } from "../../hooks/useStreamingChat";
+import { useChat } from "../../context/ChatContext";
 import type { ChatSourcePlace } from "../../types";
 
 export default function ChatPage() {
-  const chat = useStreamingChat();
+  const { chat } = useChat();
   const navigate = useNavigate();
   const location = useLocation();
 
