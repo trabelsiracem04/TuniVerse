@@ -12,6 +12,8 @@
 **TuniVerse** is a full-stack, intelligent web platform designed as a virtual travel assistant for Tunisia. It combines:
 - 🏛️ **Explore Tunisia Directory:** Searchable and filterable catalog of attractions, monuments, hotels, and beaches with a map view.
 - 🤖 **AI Assistant:** RAG chatbot that answers only from the places in the database and names the places it cites. It is available as a floating panel on Explore and as a full `/chat` page.
+  - Understands regions ("in the south", "Cap Bon") and exclusions ("not in Tunis", "except Djerba"), and can split "one in the north and one in the south" into separate searches.
+  - Shows answers as formatted text (bold text, bullet and numbered lists).
 - 🧭 **Recommendation System:** Ranks places by rating quality (60%), popularity (25%) and page content (15%), re-ranked as place pages are viewed.
 - 🗺️ **Interactive Leaflet Map:** Displays place pins synchronized with the filtered cards.
 - 📍 **Place Details:** Full place page with similar places (same category or city).
@@ -127,10 +129,10 @@ The chat conversation is kept in one place for the whole app, so it stays (even 
 ## 🧪 Tests
 
 ```powershell
-# Backend (from backend/)
+# Backend (from backend/): chat pipeline, query parser (regions, exclusions) and recommendation score tests
 python -m pytest
 
-# Frontend (from frontend/), includes the chat persistence test
+# Frontend (from frontend/): chat persistence and chat markdown tests
 npm test
 ```
 

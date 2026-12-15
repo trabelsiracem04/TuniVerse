@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { API_BASE_URL } from "../config/api";
 import type {
   ChatMessage,
   ChatSourcePlace,
@@ -267,7 +268,7 @@ export function useStreamingChat() {
       let receivedError = false;
 
       try {
-        const response = await fetch("/api/v1/chat/stream", {
+        const response = await fetch(`${API_BASE_URL}/chat/stream`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

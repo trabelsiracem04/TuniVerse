@@ -1,0 +1,45 @@
+# Render Blueprint for the TuniVerse API (free web service).
+# Dashboard: New > Blueprint > pick this repo. Secrets marked sync: false are asked for at creation.
+services:
+  - type: web
+    name: tuniverse-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements-render.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: ENVIRONMENT
+        value: production
+      - key: EMBEDDING_BACKEND
+        value: cloudflare
+      - key: EMBEDDING_MODEL
+        value: BAAI/bge-base-en-v1.5
+      - key: EMBEDDING_DIM
+        value: "768"
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: LLM_FALLBACK_MODEL
+        value: gemini-3.1-flash-lite
+      - key: WEAK_MATCH_CUTOFF
+        value: "0.45"
+      - key: EMBEDDING_TIMEOUT
+        value: "15"
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CORS_ORIGIN_REGEX
+        sync: false
