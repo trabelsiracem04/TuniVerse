@@ -202,8 +202,8 @@ sequenceDiagram
     UI->>API: GET /api/v1/places/42
     API->>SVC: get_place_by_id(42)
     SVC->>DB: UPDATE places SET view_count = view_count + 1 WHERE id = 42
-    SVC->>DB: SELECT MAX(view_count) FROM places
-    SVC->>DB: UPDATE all recommendation_scores\n= 0.6×(rate/5) + 0.4×(view_count/max)
+    SVC->>SVC: compute_place_score(place)\n= 0.60×quality + 0.25×popularity + 0.15×content
+    SVC->>DB: UPDATE recommendation_score of place 42 only
     DB-->>SVC: Done
     SVC-->>API: Place object
     API-->>UI: JSON (full place detail)

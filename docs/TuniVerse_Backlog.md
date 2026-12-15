@@ -108,17 +108,18 @@ flowchart LR
 
 ### US-1.4 — Recommendation System (Basic)
 
-**As a user, places are ranked and sorted based on a recommendation score that combines their average rating and their popularity.**
+**As a user, places are ranked and sorted based on a recommendation score that combines their rating, their popularity and how complete their page is.**
 
 **Acceptance Criteria:**
-- [ ] Score is computed from two signals: **average rating** (`rate`, 0–5) and **popularity** (`view_count`)
-- [ ] Both signals are normalized to 0–1 and combined with weights: **60% rating + 40% popularity**
-- [ ] Score is recomputed every time a place is viewed (view_count changes)
+- [ ] Score is computed from three signals: **quality** (`rate`), **popularity** (`view_count`) and **content** (real photo and description)
+- [ ] Signals are normalized to 0–1 and combined with weights: **60% quality + 25% popularity + 15% content**
+- [ ] A place's own score is recomputed every time it is viewed (view_count changes)
 - [ ] Most recommended places appear first in the card list and have more prominent map markers
-- [ ] Places with `rate = 0.0` (unrated) are ranked purely on popularity
+- [ ] Unrated places, and places with only the category default rating, get a neutral quality (3.8) instead of their stored rating
 
 > [!NOTE]
-> Formula: `recommendation_score = 0.6 × (rate / 5.0) + 0.4 × (view_count / max_view_count)`
+> Formula: `recommendation_score = 0.60 × quality + 0.25 × view_count / (view_count + 20) + 0.15 × content`
+> Details and constants: `backend/app/services/scoring.py`.
 > Full personalized recommendation (collaborative filtering, user history) is a **v2** feature.
 
 **Technical Tasks:**
@@ -126,7 +127,7 @@ flowchart LR
 |---|---|---|---|
 | T1.4.1 | Add `view_count` (int) and `rate` (float, CHECK 0–5) to `Place` model | Backend | 1 |
 | T1.4.2 | Increment `view_count` on each place detail fetch | Backend | 1 |
-| T1.4.3 | Compute `recommendation_score = 0.6 × (rate/5.0) + 0.4 × (view_count/max_view_count)` | Backend | 2 |
+| T1.4.3 | Compute `recommendation_score` from quality, popularity and content (`scoring.py`) | Backend | 2 |
 | T1.4.4 | *(v2)* Personalized collaborative filtering based on user history | Backend | — |
 
 **Story Points Total: 4** | **Priority: 🟡 Should Have**

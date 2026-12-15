@@ -111,6 +111,14 @@ def seed_places(target_file: Path, description: str):
                 conn.execute(stmt)
             print(f"  ⚡ Upserted batch {i + 1} - {min(i + batch_size, len(places_data))} / {len(places_data)}")
 
+    # The JSON files hold scores from an older formula: replace them
+    from app.db.session import SessionLocal
+    from app.services.place_service import recompute_scores
+
+    with SessionLocal() as db:
+        recompute_scores(db)
+    print("🎯 Recommendation scores recomputed")
+
     # Verification query
     with engine.connect() as conn:
         total_count = conn.execute(sqlalchemy.text("SELECT count(*) FROM places;")).scalar()

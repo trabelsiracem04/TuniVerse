@@ -3,47 +3,42 @@ from typing import Optional, Tuple, List
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.models.place import Place
+from app.services.scoring import compute_place_score
 
 
 # =============================================================================
-# 🎯 RECOMMENDATION SYSTEM (US-1.4: Dynamic Scoring & Re-ranking)
+# 🎯 RECOMMENDATION SCORES (formula in app/services/scoring.py)
 # =============================================================================
-
-def compute_place_score(place: Place, max_views: int = 1, **kwargs) -> float:
-    """
-    Computes normalized recommendation score for a place (0.0 to 1.0).
-    Formula: 0.6 * (rate / 5.0) + 0.4 * (view_count / max_views)
-    """
-    safe_rate = max(0.0, min(5.0, place.rate or 0.0))
-    effective_max_views = max(1, kwargs.get("max_views", max_views) or 1)
-    safe_views = max(0, place.view_count or 0)
-
-    score = 0.6 * (safe_rate / 5.0) + 0.4 * (safe_views / effective_max_views)
-    return round(min(1.0, max(0.0, score)), 4)
-
 
 def recompute_scores(db: Session) -> None:
     """
-    High-performance atomic SQL batch calculation:
-    Updates recommendation_score for all places in a single query (<10ms).
-    Triggered via POST /api/v1/places/recompute-scores or on detail view.
+    Rescore every place. Needed after seeding, or after changing the formula or the
+    place data; a single view only rescores the viewed place (see get_place_by_id).
     """
-    sql = sqlalchemy.text("""
-        WITH stats AS (
-            SELECT COALESCE(NULLIF(MAX(view_count), 0), 1) AS max_views
-            FROM places
-        )
-        UPDATE places
-        SET recommendation_score = ROUND(
-            (
-                0.6 * (COALESCE(rate, 0.0) / 5.0) +
-                0.4 * (COALESCE(view_count, 0)::float / stats.max_views)
-            )::numeric,
-            4
-        )
-        FROM stats;
-    """)
-    db.execute(sql)
+    rows = db.query(
+        Place.id,
+        Place.category,
+        Place.rate,
+        Place.view_count,
+        Place.description,
+        Place.cover_image,
+    ).all()
+
+    # One UPDATE for all rows: a round trip per place would be slow on Supabase.
+    db.execute(
+        sqlalchemy.text("""
+            UPDATE places
+            SET recommendation_score = scored.score
+            FROM unnest(
+                CAST(:ids AS integer[]), CAST(:scores AS double precision[])
+            ) AS scored(id, score)
+            WHERE places.id = scored.id
+        """),
+        {
+            "ids": [row.id for row in rows],
+            "scores": [compute_place_score(row) for row in rows],
+        },
+    )
     db.commit()
 
 
@@ -62,7 +57,8 @@ def get_places(
 ) -> Tuple[int, List[Place]]:
     """
     List places filtered by category, sub_category, city, or search term.
-    Results are ordered by recommendation_score DESC, then rate DESC.
+    Results are ordered by recommendation_score DESC, then rate DESC, then id
+    (the id keeps pagination stable when scores are equal).
     """
     query = db.query(Place)
 
@@ -83,7 +79,7 @@ def get_places(
     total = query.count()
 
     places = (
-        query.order_by(Place.recommendation_score.desc(), Place.rate.desc())
+        query.order_by(Place.recommendation_score.desc(), Place.rate.desc(), Place.id)
         .offset(offset)
         .limit(limit)
         .all()
@@ -94,18 +90,19 @@ def get_places(
 
 def get_place_by_id(db: Session, place_id: int) -> Optional[Place]:
     """
-    Fetch a place by ID, track the view interaction, and update recommendation scores.
+    Fetch a place by ID, count the view, and update that place's score.
     """
     place = db.query(Place).filter(Place.id == place_id).first()
     if not place:
         return None
 
-    # Track interaction count
-    place.view_count += 1
-    db.commit()
+    # Increment in SQL so simultaneous views are all counted
+    place.view_count = Place.view_count + 1
+    db.flush()
+    db.refresh(place)
 
-    # Recompute scores dynamically so rankings adjust
-    recompute_scores(db)
+    place.recommendation_score = compute_place_score(place)
+    db.commit()
     db.refresh(place)
     return place
 

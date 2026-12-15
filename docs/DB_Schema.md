@@ -142,7 +142,7 @@ erDiagram
 | `longitude` | `FLOAT` | NOT NULL | GPS coordinates |
 | `cost_estimate` | `VARCHAR(100)` | | e.g. `"Free"`, `"5–10 TND"` |
 | `view_count` | `INTEGER` | NOT NULL, DEFAULT `0` | Incremented on each detail view |
-| `recommendation_score` | `FLOAT` | NOT NULL, DEFAULT `0.5` | Normalized 0–1, computed from `view_count` |
+| `recommendation_score` | `FLOAT` | NOT NULL, DEFAULT `0.5` | Normalized 0–1, computed from `rate`, `view_count`, `description` and `cover_image` (see `backend/app/services/scoring.py`) |
 | `rate` | `FLOAT` | CHECK `0.0 ≤ rate ≤ 5.0`, DEFAULT `0.0` | Average user rating (1–5 stars) |
 | `embedding` | `vector(768)` | nullable | pgvector (BAAI/bge-base-en-v1.5, L2-normalised) — added in Sprint 3 (RAG) |
 | `created_at` | `TIMESTAMP` | DEFAULT `now()` | |

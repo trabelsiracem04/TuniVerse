@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT_DIR))
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
 from app.db.session import SessionLocal
+from app.services.scoring import compute_place_score
 from app.services.place_service import (
-    compute_place_score,
     recompute_scores,
     get_place_by_id,
     get_places
@@ -27,37 +27,21 @@ from app.models.place import Place
 
 
 def test_unit_math():
+    """Quick sanity check. The full unit tests are in backend/tests/test_places.py."""
     print("=" * 60)
-    print("🧪 1. Testing Recommendation Math & Edge Cases")
+    print("🧪 1. Testing Recommendation Math")
     print("=" * 60)
 
-    # Case 1: Max views = 1, view = 0 (Initial seed state, 5.0 rating)
-    # Score = 0.6 * (5.0/5.0) + 0.4 * (0/1) = 0.6
-    p1 = Place(rate=5.0, view_count=0)
-    score1 = compute_place_score(p1, max_views=1)
-    assert score1 == 0.6, f"Expected 0.6, got {score1}"
-    print(f"  ✅ Fresh 5.0★ place (0 views): {score1} (Pure rating score)")
+    landmark = Place(category="monument", rate=4.7, view_count=0, description="")
+    clicked = Place(category="monument", rate=3.9, view_count=3, description="")
+    popular = Place(category="monument", rate=3.9, view_count=500, description="")
 
-    # Case 2: Max views = 100, place with 100 views and 5.0 rating
-    # Score = 0.6 * 1.0 + 0.4 * 1.0 = 1.0
-    p2 = Place(rate=5.0, view_count=100)
-    score2 = compute_place_score(p2, max_views=100)
-    assert score2 == 1.0, f"Expected 1.0, got {score2}"
-    print(f"  ✅ Perfect place (5.0★ + top views): {score2}")
-
-    # Case 3: Place with 0 rating (unrated) but top popularity
-    # Score = 0.6 * 0.0 + 0.4 * 1.0 = 0.4
-    p3 = Place(rate=0.0, view_count=100)
-    score3 = compute_place_score(p3, max_views=100)
-    assert score3 == 0.4, f"Expected 0.4, got {score3}"
-    print(f"  ✅ Unrated place with high views: {score3}")
-
-    # Case 4: Moderate place (4.0★, 50/100 views)
-    # Score = 0.6 * 0.8 + 0.4 * 0.5 = 0.48 + 0.20 = 0.68
-    p4 = Place(rate=4.0, view_count=50)
-    score4 = compute_place_score(p4, max_views=100)
-    assert score4 == 0.68, f"Expected 0.68, got {score4}"
-    print(f"  ✅ 4.0★ place with 50% views: {score4}")
+    s_landmark, s_clicked, s_popular = map(compute_place_score, (landmark, clicked, popular))
+    print(f"  4.7★ landmark, 0 views:        {s_landmark}")
+    print(f"  Default rating, 3 views:       {s_clicked}")
+    print(f"  Default rating, 500 views:     {s_popular}")
+    assert s_clicked < s_landmark, "A few views must not beat a curated rating"
+    assert s_clicked < s_popular, "Views must raise the score"
 
     print("🎉 All math tests passed!\n")
 
@@ -108,5 +92,7 @@ def test_live_supabase():
 
 if __name__ == "__main__":
     test_unit_math()
-    test_live_supabase()
-    test_live_supabase()
+    if "--live" in sys.argv:
+        test_live_supabase()
+    else:
+        print("Skipped the live test: it adds 5 real views to the shared database. Use --live to run it.")

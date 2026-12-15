@@ -12,21 +12,21 @@ Scripts for curating, formatting, seeding, and testing the TuniVerse knowledge b
 | **`enrich_place_images.py`** | Fixes place images, fetches authentic Wikimedia photos, and eliminates duplicate fallback pictures. | `python data/scripts/enrich_place_images.py` |
 | **`format_places_dataset.py`** | Formats tourist places into the exact 16-field schema (IDs 118+, regions, AMVPPC tickets, ratings). | `python data/scripts/format_places_dataset.py` |
 | **`seed_database.py`** | Universal seeder for Supabase PostgreSQL (seeds hotels, attractions, or complete master catalog). | `python data/scripts/seed_database.py` |
-| **`test_recommendation.py`** | Tests recommendation score formula (60/40 quality vs popularity) & live database re-ranking. | `python data/scripts/test_recommendation.py` |
+| **`test_recommendation.py`** | Quick check of the recommendation score. `--live` also tests re-ranking, adding 5 real views to the database. | `python data/scripts/test_recommendation.py` |
 | **`test_db_connection.py`** | Verifies database connectivity to Supabase and checks active extensions. | `python data/scripts/test_db_connection.py` |
 
 ---
 
 ## 🧠 Recommendation Score Logic
 
-Formula implemented in `backend/app/services/place_service.py` and tested by `test_recommendation.py`:
+Formula and constants: `backend/app/services/scoring.py`. Unit tests: `backend/tests/test_places.py`.
 
-$$\text{recommendation\_score} = 0.6 \times \left(\frac{\text{rate}}{5.0}\right) + 0.4 \times \left(\frac{\text{view\_count}}{\text{max\_view\_count}}\right)$$
+$$\text{recommendation\_score} = 0.60 \times \text{quality} + 0.25 \times \frac{\text{view\_count}}{\text{view\_count} + 20} + 0.15 \times \text{content}$$
 
-- **60% Quality Weight**: Normalized rating (`rate / 5.0`).
-- **40% Popularity Weight**: Normalized views (`view_count / max_views`).
-- **Performance**: Single atomic SQL batch query updating all places in `<10ms`.
-- **Dynamic Re-ranking**: When a place detail is viewed (`GET /api/v1/places/{id}`), `view_count` increments and scores are re-computed automatically.
+- **Quality**: the rating on a 3-to-5 scale. Category default ratings count as a neutral 3.8, and hotel ratings count half.
+- **Popularity**: diminishing returns; 20 views earn half of the points.
+- **Content**: half for a real photo, half for a real description (full points from 200 characters).
+- **Re-ranking**: viewing a place (`GET /api/v1/places/{id}`) updates that place's score only. After changing the formula or the data, rescore everything with `POST /api/v1/places/recompute-scores`; `seed_database.py` does it automatically.
 
 ---
 

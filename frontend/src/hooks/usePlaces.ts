@@ -15,6 +15,9 @@ export function usePlace(id: number) {
     queryKey: ["place", id],
     queryFn: () => placesApi.getPlace(id),
     enabled: id > 0,
+    // Every fetch counts as a view on the server, so avoid background refetches
+    staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: false,
   });
 }
 
