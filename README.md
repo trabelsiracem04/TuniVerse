@@ -1,5 +1,9 @@
 # 🌍 TuniVerse — AI-Powered Tourism Platform for Tunisia
 
+**🚀 Live app: [tuni-verse.vercel.app](https://tuni-verse.vercel.app/explore)** · API: [tuniverse.onrender.com](https://tuniverse.onrender.com/docs)
+
+> The API runs on Render's free plan and sleeps after 15 minutes without traffic, so the first request can take about a minute.
+
 > **Academic Project** — Dynamic Web Development (TP Développement Web Dynamique)  
 > **Institution:** ENET'Com (École Nationale d'Électronique et des Télécommunications de Sfax)  
 > **Class:** 2nd Year IDSD — Group 2IDSD2 (2026–2027)  
@@ -21,7 +25,7 @@
 > **Current Scope (MVP):**
 > - Language: **English only** (multilingual FR/AR planned for v2)
 > - Database: **Hosted on Supabase** (PostgreSQL 19 + pgvector)
-> - Deployment: Local development without Docker for MVP simplicity
+> - Deployment: Frontend on **Vercel**, backend on **Render** (free plans), see [Deployment](#-deployment)
 
 ---
 
@@ -32,7 +36,7 @@
 | **Frontend** | React 18 (Vite), TypeScript, Tailwind CSS, React Router, TanStack React Query, Axios, Leaflet / React Leaflet |
 | **Backend** | Python 3.12+, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2 |
 | **Database** | Supabase (Cloud PostgreSQL 19 + pgvector) |
-| **AI / RAG** | Google Gemini API (`google-genai`), Sentence Transformers (`BAAI/bge-base-en-v1.5`, local CPU), pgvector |
+| **AI / RAG** | Google Gemini API (`google-genai`), `BAAI/bge-base-en-v1.5` embeddings (Sentence Transformers locally, Cloudflare Workers AI in production), pgvector |
 | **Tests** | pytest (backend), Vitest + Testing Library + jsdom (frontend) |
 
 ---
@@ -126,6 +130,21 @@ The chat conversation is kept in one place for the whole app, so it stays (even 
 
 ---
 
+## ☁️ Deployment
+
+| Part | Host | URL |
+|---|---|---|
+| Frontend (React + Vite) | Vercel (Hobby) | https://tuni-verse.vercel.app |
+| Backend (FastAPI) | Render (Free) | https://tuniverse.onrender.com |
+| Database | Supabase (Postgres + pgvector) | — |
+| Embeddings | Cloudflare Workers AI (`@cf/baai/bge-base-en-v1.5`) | — |
+
+Both are deployed from the `deploy` branch. The frontend reads the API address from `VITE_API_URL`; the backend uses `EMBEDDING_BACKEND=cloudflare` so no model is loaded in Render's 512 MB, and `CORS_ORIGINS` allows the Vercel site. Local development is unchanged.
+
+Full step-by-step guide, settings and environment variables: [`docs/Deployment.md`](./docs/Deployment.md).
+
+---
+
 ## 🧪 Tests
 
 ```powershell
@@ -149,6 +168,7 @@ All specifications and sprint plans are stored in the [`docs/`](./docs) folder:
 - 🤖 [`docs/RAG_Design_Decisions.md`](./docs/RAG_Design_Decisions.md) — Design choices behind the AI assistant.
 - 🏃 Sprint plans: [`Sprint 1`](./docs/Sprint1_Plan.md) · [`Sprint 2`](./docs/Sprint2_Plan.md) · [`Sprint 3`](./docs/Sprint3_Plan.md) · [`Sprint 4`](./docs/Sprint4_Plan.md) · [`Sprint 5`](./docs/Sprint5_Plan.md)
 - 🕸️ [`docs/Data_Collection.md`](./docs/Data_Collection.md) — Data collection: sources, scrapers, raw/processed datasets and how to rebuild them.
+- ☁️ [`docs/Deployment.md`](./docs/Deployment.md) — Deploying to Vercel + Render (free), environment variables and troubleshooting.
 - 🧰 [`data/scripts/README.md`](./data/scripts/README.md) — Data pipeline, seeding and embedding scripts.
 
 ---
@@ -159,4 +179,4 @@ All specifications and sprint plans are stored in the [`docs/`](./docs) folder:
 - [x] **Sprint 2 (Frontend Core):** FilterBar, PlaceCards list, Leaflet map synchronization.
 - [x] **Sprint 3 (AI / RAG Pipeline):** Streaming chatbot (panel + `/chat` page), vector embeddings with pgvector, conversation kept across pages.
 - [ ] **Sprint 4 (Auth & Itineraries):** JWT authentication, user bookmarks, itinerary generator.
-- [ ] **Sprint 5 (Integration & Polish):** Place detail view and similar places ✅, deployment ⏳.
+- [ ] **Sprint 5 (Integration & Polish):** Place detail view and similar places ✅, deployment on Vercel + Render ✅.

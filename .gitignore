@@ -79,6 +79,10 @@ data/raw/
 data/processed/
 *.log
 
+# --- Demo / presentation recordings (local only) ---
+demo/
+docs/TuniVerse_Study_Guide.pdf
+
 # --- IDEs & System Files ---
 .vscode/
 .idea/
