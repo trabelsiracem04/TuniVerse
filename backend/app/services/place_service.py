@@ -125,6 +125,11 @@ def get_filter_options(db: Session) -> dict:
     }
 
 
+def get_place_names(db: Session) -> List[Tuple[int, str, str]]:
+    """(id, name, city) of every place: lets the chatbot recognise place names in a chat."""
+    return [tuple(row) for row in db.query(Place.id, Place.name, Place.city).all()]
+
+
 def get_similar_places(db: Session, place_id: int, limit: int = 4) -> List[Place]:
     """
     Returns up to `limit` places that share the same category or city as the given place,

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { MapPin, Send, Sparkles, Square, X } from "lucide-react";
 import type { ChatSourcePlace, PlaceFilters } from "../../types";
 import type { useStreamingChat } from "../../hooks/useStreamingChat";
+import ChatMarkdown from "./ChatMarkdown";
 
 type ChatState = ReturnType<typeof useStreamingChat>;
 
@@ -107,7 +108,11 @@ export function ChatConversation({
                   }`}
                 >
                   {message.content ? (
-                    <p className="whitespace-pre-wrap leading-relaxed">{message.content}</p>
+                    message.role === "assistant" ? (
+                      <ChatMarkdown content={message.content} />
+                    ) : (
+                      <p className="whitespace-pre-wrap leading-relaxed">{message.content}</p>
+                    )
                   ) : message.isStreaming ? (
                     <span className="inline-flex items-center gap-2 text-slate-500">
                       <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />

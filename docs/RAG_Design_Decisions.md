@@ -79,7 +79,8 @@ The weak-match **cutoff is tuned during testing** with real good and off-topic q
 ## 5. Conversation Memory
 
 - The bot sees the **last 4 to 6 messages** of the same conversation.
-- Follow-up questions (e.g. "and cheaper ones?") **carry over the previous filters** unless the user names a new city or category.
+- Follow-up questions (e.g. "and cheaper ones?") **carry over the previous filters** unless the user names a new city, region or category. A complete new question never inherits them.
+- "Another one" / "what else" skips places already named in earlier answers.
 - Conversations and messages are saved in the `conversations` and `messages` tables. Guest chats have `user_id = NULL`.
 
 ---
@@ -168,7 +169,13 @@ Also test follow-ups ("and cheaper ones?") for memory, and thin-result cases (a 
 ## 14. Findings From Implementation Testing
 
 - **Categories in the data:** only 6 exist (`monument`, `nature`, `cultural`, `accommodation`, `museum`, `beach`). There are **no restaurants**, so "food in Tozeur" returns hotels and the bot answers that it has no verified information.
-- **"Near X" rule (added):** a city after *near / around / close to / nearby / next to* is **not** a hard filter. The retriever keeps places within about **100 km** of that city's centre (lat/lon box), so "Roman ruins near Tunis" can return Utica, Carthage and Beja ruins.
+- **"Near X" rule (added):** a city after *near / around / close to / nearby / next to* is **not** a hard filter. The retriever keeps places within **100 km** of that city's centre and ranks them by text similarity (0.35), rating (0.4) and closeness (0.25), with **at most 2 places per city**. The city name is left out of the embedded text, otherwise places named after the city win.
+- **Exclusions (added):** "not in X", "outside X", "except X" remove that city or region from every search, including relaxed ones. "Near X" alone can still return places in X.
+- **Regions (added):** "south" = South, South East, South West; "north" = North, North West, Greater Tunis, Cap Bon. Region questions also weigh rating and popularity, and skip hotels unless the user asks for a stay.
+- **Split requests (added):** "one in the south and one in the north" runs one search per area. "Just one" / "3 beaches" limits the number of places (per area when split).
+- **Place names (added):** a city word inside a place name does not set the city filter when it is misleading ("Tunis Science City" is in Ariana) or after "similar to".
+- **Mislabelled monuments:** the import script files unknown places under `monument`, including cultural and trade centres. Chat searches skip them by name (`NOT_A_MONUMENT` in `retriever.py`). Explore still shows them; the real fix is in the import script and the database rows.
+- **Answer cleaning (added):** prompt labels such as `[NOTE]` are stripped from the stream, and a "no verified information" answer stops there, with no suggestions or place cards. The chat renders bold text and lists.
 - **"Best" without filters:** ranking blends similarity, rating and popularity over a pool of 300 candidates (weights 0.4 / 0.4 / 0.2), otherwise generic questions never reach the top-rated places.
 - **Weak-match cutoff:** best-similarity scores on real questions — off-topic: 0.37 (hack a server), 0.37 (joke), 0.43 (pasta), 0.49 (Eiffel Tower), 0.50 (world cup), 0.50 (pizza in Rome), 0.60 (capital of France); good unfiltered: 0.51 (quiet and relaxing), 0.68 (best places in Tunisia). The ranges **overlap**, so the cutoff only removes the clearly unrelated questions (placeholder `WEAK_MATCH_CUTOFF = 0.45`). Questions like Eiffel Tower or Rome are refused by the **prompt rules** (verified live: "I don't have verified information on that...").
 - **Latency:** retrieval is fast (`sources` event within milliseconds). Time to first token is dominated by Gemini, which alternates between ~0.3 s and 7-11 s when called directly, so the 3 s target is not guaranteed. `gemini-3.1-flash-lite` returned sustained `503 high demand`; `gemini-3.5-flash-lite` worked. The generator retries 503/429 with backoff before the first token.
