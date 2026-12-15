@@ -39,7 +39,7 @@ export default function ExplorePage() {
     setSearchParams(params);
   };
 
-  const { data, isLoading } = usePlaces(filters);
+  const { data, isLoading, isError, refetch } = usePlaces(filters);
   const places = data?.places ?? [];
   const visibleHighlightedPlaces = recommendationsDismissed
     ? []
@@ -84,6 +84,8 @@ export default function ExplorePage() {
             hoveredId={hoveredId}
             onHover={setHoveredId}
             isLoading={isLoading}
+            isError={isError && !data}
+            onRetry={() => refetch()}
             highlightedIds={highlightedIds}
           />
         </aside>

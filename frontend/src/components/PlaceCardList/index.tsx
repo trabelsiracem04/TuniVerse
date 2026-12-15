@@ -9,6 +9,8 @@ interface PlaceCardListProps {
   hoveredId: number | null;
   onHover: (id: number | null) => void;
   isLoading: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
   highlightedIds?: Set<number>;
 }
 
@@ -17,6 +19,8 @@ export default function PlaceCardList({
   hoveredId,
   onHover,
   isLoading,
+  isError = false,
+  onRetry,
   highlightedIds = EMPTY_HIGHLIGHTED_IDS,
 }: PlaceCardListProps) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -38,6 +42,20 @@ export default function PlaceCardList({
         {Array.from({ length: 6 }).map((_, i) => (
           <SkeletonCard key={i} />
         ))}
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div role="alert" className="flex flex-col items-center justify-center h-64 text-gray-500 gap-3">
+        <p className="text-sm font-medium">We couldn't load the places.</p>
+        <p className="text-xs">The server may be offline. Please try again.</p>
+        {onRetry && (
+          <button type="button" onClick={onRetry} className="text-primary underline text-sm">
+            Try again
+          </button>
+        )}
       </div>
     );
   }

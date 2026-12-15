@@ -1,9 +1,12 @@
 ﻿import sqlalchemy
 from typing import Optional, Tuple, List
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from sqlalchemy import func
 from app.models.place import Place
 from app.services.scoring import compute_place_score
+
+# Detail-only columns that place cards do not use.
+CARD_DEFERRED = (defer(Place.description), defer(Place.images))
 
 
 # =============================================================================
@@ -79,7 +82,8 @@ def get_places(
     total = query.count()
 
     places = (
-        query.order_by(Place.recommendation_score.desc(), Place.rate.desc(), Place.id)
+        query.options(*CARD_DEFERRED)
+        .order_by(Place.recommendation_score.desc(), Place.rate.desc(), Place.id)
         .offset(offset)
         .limit(limit)
         .all()
@@ -132,6 +136,7 @@ def get_similar_places(db: Session, place_id: int, limit: int = 4) -> List[Place
 
     return (
         db.query(Place)
+        .options(*CARD_DEFERRED)
         .filter(Place.id != place_id)
         .filter(
             (func.lower(Place.category) == place.category.lower())

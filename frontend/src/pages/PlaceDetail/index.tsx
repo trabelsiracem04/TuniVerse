@@ -1,3 +1,4 @@
+import axios from "axios";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, MapPin, Star, Eye, DollarSign } from "lucide-react";
 import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
@@ -19,7 +20,7 @@ export default function PlaceDetailPage() {
   const location = useLocation();
   const placeId = Number(id);
 
-  const { data: place, isLoading, isError } = usePlace(placeId);
+  const { data: place, isLoading, isError, error } = usePlace(placeId);
   const { data: similar } = useSimilarPlaces(placeId);
 
   // Preserve filter state when going back to Explore
@@ -32,11 +33,14 @@ export default function PlaceDetailPage() {
   };
 
   if (isLoading) return <DetailSkeleton />;
+  const loadFailed = isError && !(axios.isAxiosError(error) && error.response?.status === 404);
   if (isError || !place)
     return (
       <div className="flex flex-col items-center justify-center h-screen gap-4">
         <span className="text-5xl">😕</span>
-        <p className="text-gray-500">Place not found.</p>
+        <p className="text-gray-500">
+          {loadFailed ? "We couldn't load this place. The server may be offline." : "Place not found."}
+        </p>
         <button onClick={handleBack} className="text-primary underline text-sm">
           Back to Explore
         </button>
