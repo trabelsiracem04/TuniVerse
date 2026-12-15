@@ -60,7 +60,9 @@ export default function ExplorePage() {
 
       {/* Header */}
       <header className="flex items-center justify-between px-5 py-3 bg-white border-b shadow-sm">
-        <span className="text-lg font-bold text-primary">🌍 TuniVerse</span>
+        <Link to="/explore">
+          <img src="/tuniverse-logo.svg" alt="TuniVerse" className="h-10 w-auto" />
+        </Link>
         <Link
           to="/chat"
           className="rounded-lg px-3 py-2 text-sm font-medium text-primary transition hover:bg-primary/10"
