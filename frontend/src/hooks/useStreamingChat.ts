@@ -293,12 +293,9 @@ export function useStreamingChat() {
 
             switch (event.type) {
               case "sources":
+                // Keep the places hidden while the model is still writing: the cards
+                // and map pins appear with the "cited" event, once the answer is done.
                 sourcePlaces = event.places;
-                updateAssistantMessage((item) => ({
-                  ...item,
-                  sources: event.places,
-                }));
-                setHighlightedPlaces(event.places);
                 break;
               case "notice":
                 updateAssistantMessage((item) => ({
@@ -312,15 +309,18 @@ export function useStreamingChat() {
                   content: item.content + event.content,
                 }));
                 break;
-              case "cited":
+              case "cited": {
+                const citedPlaces = sourcePlaces.filter((place) =>
+                  event.ids.includes(place.id)
+                );
                 updateAssistantMessage((item) => ({
                   ...item,
+                  sources: citedPlaces,
                   citedPlaceIds: event.ids,
                 }));
-                setHighlightedPlaces(
-                  sourcePlaces.filter((place) => event.ids.includes(place.id))
-                );
+                setHighlightedPlaces(citedPlaces);
                 break;
+              }
               case "done":
                 receivedDone = true;
                 setConversationId(event.conversation_id);

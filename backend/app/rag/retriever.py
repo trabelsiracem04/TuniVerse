@@ -1,4 +1,4 @@
-﻿"""Hybrid retriever: SQL filters + pgvector cosine ranking.
+﻿"""Hybrid retriever: SQL filters + (pgvector cosine search, merged by RRF with name search).
 
 See docs/RAG_Design_Decisions.md (sections 2, 3 and 7):
 - filters are AND'd (cities OR'd among themselves, categories OR'd among themselves)
@@ -9,6 +9,10 @@ See docs/RAG_Design_Decisions.md (sections 2, 3 and 7):
 - "best/top" questions blend similarity with rating and popularity
 - "near X" questions blend similarity, rating and distance, with max 2 places per city
 - the final top_k are sorted by rating (ties keep relevance order)
+- inside the filtered set, a typo/accent-tolerant search on place names (pg_trgm over
+  f_unaccent(lower(name)), see migration b7e1f4a2c9d0) runs next to the vector search,
+  and the two rankings are merged with Reciprocal Rank Fusion. A strong name match also
+  counts as relevant for the "no info" guardrail.
 """
 from __future__ import annotations
 
@@ -16,11 +20,13 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from sqlalchemy import and_, func, not_, or_, select
+from sqlalchemy import and_, func, literal, not_, or_, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.models.place import Place
 from app.rag.embeddings import embed_query
+from app.rag.query_parser import normalize
 
 TOP_K = 5
 MIN_RESULTS = 3          # below this, pad with relaxed-filter results
@@ -30,6 +36,36 @@ W_SIM, W_RATE, W_SCORE = 0.4, 0.4, 0.2
 # weights for "near X" blending: similarity, rating, closeness
 NEAR_W_SIM, NEAR_W_RATE, NEAR_W_DIST = 0.35, 0.4, 0.25
 MAX_PER_CITY_NEAR = 2
+
+# --- name search + Reciprocal Rank Fusion -----------------------------------
+RRF_K = 60                 # standard RRF constant: score = sum of 1 / (RRF_K + rank)
+VECTOR_POOL = 30           # vector candidates merged with name matches (plain questions)
+KEYWORD_POOL = 30          # name-search candidates
+KEYWORD_MIN = 0.6          # word similarity needed to be a name-search candidate
+STRONG_NAME_MATCH = 0.7    # from here a name match counts as relevant on its own
+MAX_KEYWORD_WORDS = 6
+
+# Words that say nothing about which place is meant. Category and filler words are left
+# out too: every "... Beach" would match "beaches", and the category filter covers that.
+KEYWORD_STOPWORDS = {
+    "a", "an", "the", "and", "or", "of", "in", "on", "at", "to", "for", "from", "with",
+    "near", "around", "by", "about", "is", "are", "was", "be", "it", "its", "this", "that",
+    "what", "which", "where", "when", "who", "how", "why", "can", "could", "should", "would",
+    "do", "does", "i", "me", "my", "we", "us", "you", "your", "please", "tell", "show",
+    "give", "find", "know", "want", "like", "visit", "see", "go", "get", "some", "any",
+    "more", "other", "others", "another", "one", "ones", "best", "top", "good", "great",
+    "nice", "cheap", "cheaper", "cheapest", "expensive", "free", "there", "here", "also",
+    "not", "no", "yes", "hi", "hello", "thanks", "le", "la", "les", "de", "du", "des",
+    "et", "en", "un", "une", "au", "aux", "place", "places", "spot", "spots", "thing",
+    "things", "tunisia", "tunisian", "tunisie", "city", "town", "area", "region", "south",
+    "north", "east", "west", "beach", "beaches", "plage", "plages", "museum", "museums",
+    "musee", "hotel", "hotels", "restaurant", "restaurants", "monument", "monuments",
+    "site", "sites", "park", "parks", "nature", "culture", "cultural", "historical",
+    "history", "accommodation", "stay", "sleep", "eat", "food", "trip", "day", "days",
+    "open", "opening", "hours", "time", "times", "price", "prices", "ticket", "tickets",
+    "cost", "costs", "entry", "fee", "fees", "much", "many", "far", "worth", "quiet",
+    "family", "kids", "romantic", "beautiful", "famous", "popular", "old", "new", "big",
+}
 
 # The import script files everything it does not recognise under "monument", including
 # cultural and trade centres. Chat searches skip them until the data itself is fixed.
@@ -44,7 +80,8 @@ NOT_A_MONUMENT = (
 @dataclass
 class RetrievalResult:
     places: list[Place] = field(default_factory=list)      # sorted by rating, desc
-    similarities: dict[int, float] = field(default_factory=dict)  # place id -> cosine similarity
+    # place id -> relevance: cosine similarity, or the name score for a strong name match
+    similarities: dict[int, float] = field(default_factory=dict)
     best_similarity: float = 0.0
     filtered: bool = False        # True if a location/category filter produced the exact results
     notice: str | None = None     # set when filters were relaxed
@@ -193,6 +230,103 @@ def rank_near(
     return [(candidates[i][0], candidates[i][1]) for i in picked]
 
 
+def keyword_terms(search_text: str, already_filtered: list[str] | tuple = ()) -> str:
+    """The words of a question that could name a place ("" when there are none).
+
+    `already_filtered` are the cities, regions and categories the SQL filters already
+    apply: their words would only match every place in the filtered set.
+    """
+    skip = set(KEYWORD_STOPWORDS)
+    for name in already_filtered:
+        skip.update(normalize(name).split())
+    words = [
+        w for w in normalize(search_text).split()
+        if len(w) > 1 and not w.isdigit() and w not in skip
+    ]
+    return " ".join(list(dict.fromkeys(words))[:MAX_KEYWORD_WORDS])
+
+
+def _name_score(terms: str):
+    """SQL: how well the question's words appear in the (accent-free) place name, 0..1.
+
+    For several words: the mean of the whole phrase's score and the average word score,
+    so "sidi bou sayed" ranks "Sidi Bou Saïd" well above "Sidi Mahrez", which only
+    shares one word.
+    """
+    name = func.f_unaccent(func.lower(Place.name))
+    whole = func.word_similarity(literal(terms), name)
+    words = terms.split()
+    if len(words) == 1:
+        return whole
+    per_word = [func.word_similarity(literal(w), name) for w in words]
+    word_sum = per_word[0]
+    for score in per_word[1:]:
+        word_sum = word_sum + score
+    return (whole + word_sum / len(words)) / 2
+
+
+def build_keyword_query(
+    vector: list[float],
+    terms: str,
+    filters: _Filters,
+    excluded: _Excluded,
+    exclude_ids: set[int] | None,
+    limit: int = KEYWORD_POOL,
+):
+    """Name search inside the same filters as the vector search."""
+    score = _name_score(terms).label("name_score")
+    distance = Place.embedding.cosine_distance(vector).label("distance")
+    stmt = select(Place, distance, score).where(Place.embedding.is_not(None))
+    stmt = _apply_filters(stmt, filters, excluded)
+    if exclude_ids:
+        stmt = stmt.where(Place.id.not_in(exclude_ids))
+    return stmt.where(score >= KEYWORD_MIN).order_by(score.desc(), Place.id).limit(limit)
+
+
+def _keyword_search(
+    db: Session, vector, terms, filters, excluded, exclude_ids
+) -> list[tuple[Place, float, float]]:
+    """(place, cosine similarity, name score), best name match first."""
+    if not terms:
+        return []
+    stmt = build_keyword_query(vector, terms, filters, excluded, exclude_ids)
+    try:
+        # a savepoint, so a database without the name-search migration only loses this part
+        with db.begin_nested():
+            rows = db.execute(stmt).all()
+    except DBAPIError as exc:
+        print(f"[rag] name search unavailable, vector only: {exc.__class__.__name__}")
+        return []
+    return [(place, 1.0 - float(dist), float(score)) for place, dist, score in rows]
+
+
+def rrf_merge(
+    vector_hits: list[tuple[Place, float]],
+    name_hits: list[tuple[Place, float, float]],
+) -> list[tuple[Place, float]]:
+    """Reciprocal Rank Fusion of the two rankings.
+
+    Returns (place, relevance), best first. Relevance is the cosine similarity, raised to
+    the name score for strong name matches, so "best"/"near" re-ranking and the guardrail
+    treat a place the user named as relevant even when its description is not similar.
+    """
+    fused: dict[int, float] = {}
+    places: dict[int, Place] = {}
+    relevance: dict[int, float] = {}
+    for rank, (place, sim) in enumerate(vector_hits, 1):
+        fused[place.id] = fused.get(place.id, 0.0) + 1.0 / (RRF_K + rank)
+        places[place.id] = place
+        relevance[place.id] = sim
+    for rank, (place, sim, name_score) in enumerate(name_hits, 1):
+        fused[place.id] = fused.get(place.id, 0.0) + 1.0 / (RRF_K + rank)
+        places[place.id] = place
+        boosted = name_score if name_score >= STRONG_NAME_MATCH else 0.0
+        relevance[place.id] = max(relevance.get(place.id, sim), sim, boosted)
+    # sorted() is stable: equal scores keep the vector order, then the name order
+    order = sorted(fused, key=lambda pid: fused[pid], reverse=True)
+    return [(places[pid], relevance[pid]) for pid in order]
+
+
 def _search(
     db: Session,
     vector: list[float],
@@ -201,15 +335,23 @@ def _search(
     limit: int,
     wants_best: bool,
     exclude_ids: set[int] | None = None,
+    terms: str = "",
 ) -> list[tuple[Place, float]]:
     distance = Place.embedding.cosine_distance(vector).label("distance")
     stmt = select(Place, distance).where(Place.embedding.is_not(None))
     stmt = _apply_filters(stmt, filters, excluded)
     if exclude_ids:
         stmt = stmt.where(Place.id.not_in(exclude_ids))
-    pool = max(limit, RANK_POOL) if wants_best or filters.centres else limit
+    if wants_best or filters.centres:
+        pool = max(limit, RANK_POOL)
+    else:
+        pool = max(limit, VECTOR_POOL) if terms else limit
     rows = db.execute(stmt.order_by(distance).limit(pool)).all()
     scored = [(place, 1.0 - float(dist)) for place, dist in rows]
+
+    name_hits = _keyword_search(db, vector, terms, filters, excluded, exclude_ids)
+    if name_hits:
+        scored = rrf_merge(scored, name_hits)
 
     if filters.centres:
         return rank_near(scored, filters.centres, limit)
@@ -251,11 +393,12 @@ def retrieve_relevant_places(
         and not re.search(r"\b(stay|sleep|overnight|spa)\b", search_text, re.IGNORECASE),
     )
     vector = embed_query(search_text)
+    terms = keyword_terms(search_text, cities + nearby + regions + categories)
     centres = _city_centres(db, nearby) if nearby else []
     min_results = min(MIN_RESULTS, top_k)
 
     asked_for = _Filters(cities, categories, regions, centres)
-    exact = _search(db, vector, asked_for, excluded, top_k, wants_best, exclude_ids)
+    exact = _search(db, vector, asked_for, excluded, top_k, wants_best, exclude_ids, terms)
     results = list(exact)
     notice: str | None = None
     has_filters = bool(cities or categories or centres or regions)
@@ -283,7 +426,7 @@ def retrieve_relevant_places(
             have = exclude_ids | {p.id for p, _ in results}
             extra = _search(
                 db, vector, stage_filters, excluded,
-                top_k - len(results), wants_best, exclude_ids=have,
+                top_k - len(results), wants_best, exclude_ids=have, terms=terms,
             )
             if extra:
                 results.extend(extra)

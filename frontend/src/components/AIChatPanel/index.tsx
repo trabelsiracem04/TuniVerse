@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { MapPin, Send, Sparkles, Square, X } from "lucide-react";
+import { Send, Sparkles, Square, X } from "lucide-react";
 import type { ChatSourcePlace, PlaceFilters } from "../../types";
 import type { useStreamingChat } from "../../hooks/useStreamingChat";
 import ChatMarkdown from "./ChatMarkdown";
+import PlaceChip from "./PlaceChip";
 
 type ChatState = ReturnType<typeof useStreamingChat>;
 
@@ -109,7 +110,17 @@ export function ChatConversation({
                 >
                   {message.content ? (
                     message.role === "assistant" ? (
-                      <ChatMarkdown content={message.content} />
+                      <ChatMarkdown
+                        content={message.content}
+                        places={sources}
+                        renderPlace={(place) => (
+                          <PlaceChip
+                            place={place}
+                            onHoverPlace={onHoverPlace}
+                            onSelectPlace={onSelectPlace}
+                          />
+                        )}
+                      />
                     ) : (
                       <p className="whitespace-pre-wrap leading-relaxed">{message.content}</p>
                     )
@@ -129,43 +140,6 @@ export function ChatConversation({
                     </p>
                   ))}
 
-                  {sources && sources.length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {sources.map((place) => (
-                        <button
-                          key={place.id}
-                          type="button"
-                          onMouseEnter={() => onHoverPlace?.(place.id)}
-                          onMouseLeave={() => onHoverPlace?.(null)}
-                          onClick={() => onSelectPlace?.(place)}
-                          className="flex max-w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5 text-left transition hover:border-amber-400 hover:bg-amber-50"
-                        >
-                          {place.cover_image ? (
-                            <img
-                              src={place.cover_image}
-                              alt=""
-                              className="h-9 w-9 shrink-0 rounded-lg object-cover"
-                              onError={(event) => {
-                                event.currentTarget.style.display = "none";
-                              }}
-                            />
-                          ) : (
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-amber-600">
-                              <MapPin size={16} />
-                            </span>
-                          )}
-                          <span className="min-w-0">
-                            <span className="block truncate text-xs font-semibold text-slate-800">
-                              {place.name}
-                            </span>
-                            <span className="block truncate text-[11px] text-slate-500">
-                              {place.city}
-                            </span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
                   {message.isStreaming && message.content && (
                     <span className="ml-1 inline-block h-4 w-1 animate-pulse bg-primary align-middle" />
                   )}

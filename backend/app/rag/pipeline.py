@@ -7,6 +7,10 @@ Yields dicts (the route turns them into SSE):
     {"type": "cited",   "ids": [...]}        places the answer actually names
     {"type": "error",   "message": "..."}    on failure
 The service layer adds "done" and saves the conversation.
+
+While the search runs, the router (app.rag.router) lets the model decide whether the
+message needs places at all: small talk is answered directly with no "sources" event,
+off-topic messages get the standard refusal, and the search result is then dropped.
 """
 from __future__ import annotations
 
@@ -20,9 +24,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.rag.generator import (
+    CHAT_PROMPT,
     AnswerCleaner,
     NO_INFO_MESSAGE,
+    OFF_TOPIC_MESSAGE,
     build_user_turn,
+    strip_labels,
     stream_llm,
 )
 from app.rag.query_parser import (
@@ -33,6 +40,7 @@ from app.rag.query_parser import (
     normalize,
     parse_query,
 )
+from app.rag.router import decide_route, is_small_talk
 from app.rag.retriever import TOP_K, RetrievalResult, retrieve_relevant_places
 from app.services.place_service import get_filter_options, get_place_names
 
@@ -229,6 +237,25 @@ def _retrieve(db: Session, plan: SearchPlan, exclude_ids: set[int]) -> list[Retr
     ]
 
 
+async def _search(
+    db: Session,
+    message: str,
+    history: list[dict],
+    ui_city: str | None,
+    ui_category: str | None,
+) -> tuple[SearchPlan, list[RetrievalResult]]:
+    """Plan and run the place search for this message."""
+    options = await asyncio.to_thread(get_filter_options, db)
+    names = await asyncio.to_thread(_get_place_names, db, options["cities"])
+    plan = _plan_search(
+        message, history, ui_city, ui_category,
+        options["cities"], options["categories"], names.index,
+    )
+    shown = _already_shown(message, history, names)
+    results = await asyncio.to_thread(_retrieve, db, plan, shown)
+    return plan, results
+
+
 async def stream_rag_response(
     db: Session,
     message: str,
@@ -239,15 +266,32 @@ async def stream_rag_response(
     message = clean_message(message)
     history = history[-HISTORY_LIMIT:]
 
+    search: asyncio.Task | None = None
     try:
-        options = await asyncio.to_thread(get_filter_options, db)
-        names = await asyncio.to_thread(_get_place_names, db, options["cities"])
-        plan = _plan_search(
-            message, history, ui_city, ui_category,
-            options["cities"], options["categories"], names.index,
-        )
-        shown = _already_shown(message, history, names)
-        results = await asyncio.to_thread(_retrieve, db, plan, shown)
+        # Guardrail layer 1: the model decides if this message needs a place search.
+        # Obvious small talk is routed instantly; otherwise the search starts at the same
+        # time as the router, so a place question doesn't wait for the routing call.
+        if not message or is_small_talk(message):
+            route = "chat"
+        else:
+            search = asyncio.create_task(
+                _search(db, message, history, ui_city, ui_category)
+            )
+            route = await decide_route(message, history)
+
+        if route != "search":
+            if route == "off_topic":
+                yield {"type": "token", "content": OFF_TOPIC_MESSAGE}
+            else:
+                async for piece in stream_llm(
+                    history, message, CHAT_PROMPT, max_output_tokens=150
+                ):
+                    text = strip_labels(piece)
+                    if text:
+                        yield {"type": "token", "content": text}
+            return
+
+        plan, results = await search
 
         # the same place can match two overlapping parts
         places = list({p.id: p for r in results for p in r.places}.values())
@@ -294,3 +338,10 @@ async def stream_rag_response(
         yield {"type": "error", "message": "Sorry, something went wrong. Please try again."}
         # keep the real reason in the server log, not in the user-facing message
         print(f"[rag] pipeline error: {exc.__class__.__name__}: {exc}")
+    finally:
+        if search is not None and not search.done():
+            # an unused search still runs in a thread on `db`: let it end before the
+            # caller closes the session; its result and errors are not needed
+            await asyncio.gather(search, return_exceptions=True)
+        elif search is not None and not search.cancelled():
+            search.exception()  # mark a failed, unused search as handled

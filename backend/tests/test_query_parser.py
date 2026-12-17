@@ -175,3 +175,12 @@ def test_is_follow_up():
         "i want to visit a place in the south and one in the north",
     ):
         assert not is_follow_up(q), q
+
+
+def test_multi_word_city_typos():
+    assert parse("tell me about Sidi Bou Sayed").cities == ["Sidi Bou Said"]
+    assert parse("cafes in sidi bou saïd").cities == ["Sidi Bou Said"]
+    assert parse("hiking near Ain Drahem").nearby == ["Ain Draham"]
+    # one different word that is not a typo of it: not the city
+    assert parse("the mosque of Sidi Bou Hadid").cities == []
+    assert parse("Sidi Bouzid markets").cities == ["Sidi Bouzid"]

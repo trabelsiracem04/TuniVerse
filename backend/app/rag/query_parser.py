@@ -1,4 +1,4 @@
-"""Detect cities, categories and "best" intent in a user question.
+﻿"""Detect cities, categories and "best" intent in a user question.
 
 Design (docs/RAG_Design_Decisions.md, section 2):
 - Cities are matched against the city names stored in the DB, with accent/case
@@ -227,6 +227,23 @@ def is_follow_up(message: str) -> bool:
 _TOKEN = re.compile(r"\bz(city|region|name)(\d+)\b")
 
 
+def _close_multi_word(window: list[str], parts: list[str]) -> bool:
+    """A misspelling of a multi-word city: same word count, at most one word differs,
+    and that word starts with the same letter and is close ("sayed" ~ "said", but not
+    "hadid" ~ "said": typos rarely change the first letter)."""
+    if any(_TOKEN.fullmatch(w) for w in window):
+        return False
+    different = [(w, p) for w, p in zip(window, parts) if w != p]
+    if len(different) != 1:
+        return False
+    word, part = different[0]
+    return (
+        word[0] == part[0]
+        and difflib.SequenceMatcher(None, word, part).ratio() >= 0.6
+        and difflib.SequenceMatcher(None, " ".join(window), " ".join(parts)).ratio() >= 0.85
+    )
+
+
 def build_place_index(
     places: Iterable[tuple[str, str]], known_cities: list[str]
 ) -> dict[str, set[str]]:
@@ -331,6 +348,23 @@ class _Tagged:
             if match:
                 city = names[match[0]]
                 words[i] = self._token("city", [city], normalize(city))
+
+        # 3) the same for multi-word cities ("sidi bou sayed" -> Sidi Bou Said)
+        multi_words = [n for n in names if " " in n and len(n) >= 8]
+        i = 0
+        while i < len(words):
+            city = None
+            for name in multi_words:
+                parts = name.split()
+                window = words[i : i + len(parts)]
+                if len(window) == len(parts) and _close_multi_word(window, parts):
+                    city = names[name]
+                    break
+            if city:
+                words[i : i + len(city.split())] = [
+                    self._token("city", [city], normalize(city))
+                ]
+            i += 1
         self.text = " ".join(words)
 
     def mentions(self) -> list[_Mention]:
